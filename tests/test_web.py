@@ -594,3 +594,27 @@ def test_action_update_default_retention_rejects_count_without_keep_latest(clien
         auth=("admin", "secret123"),
     )
     assert response.status_code == 400
+
+
+def test_action_add_channel_from_handle_url(client, monkeypatch):
+    monkeypatch.setattr("podmachine.youtube.fetch_channel_id", lambda url: "UChandle")
+    monkeypatch.setattr("podmachine.web.routes.fetch_channel_name", lambda channel_id: "Handle Channel")
+    response = client.post(
+        "/admin/channels",
+        data={"channel_id": "https://www.youtube.com/@handlechannel", "category": "Comedy"},
+        auth=("admin", "secret123"),
+    )
+    assert response.status_code == 200
+    assert "Handle Channel" in response.text
+
+    detail = client.get("/admin/channels/handle-channel", auth=("admin", "secret123"))
+    assert "UChandle" in detail.text
+
+
+def test_action_add_channel_unknown_handle_shows_error(client, monkeypatch):
+    monkeypatch.setattr("podmachine.youtube.fetch_channel_id", lambda url: None)
+    response = client.post(
+        "/admin/channels", data={"channel_id": "@nobody", "category": "Comedy"}, auth=("admin", "secret123")
+    )
+    assert response.status_code == 400
+    assert "find a YouTube channel" in response.text

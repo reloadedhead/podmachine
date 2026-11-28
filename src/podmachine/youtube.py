@@ -103,8 +103,9 @@ def parse_feed(xml_text: str) -> list[VideoEntry]:
 
 def parse_source(raw: str) -> tuple[Literal["channel", "playlist"], str]:
     """Turn what the admin pasted (a bare ID, or a channel/playlist URL) into
-    (source_type, youtube_id). Handles (@name) aren't resolved — they need a
-    page fetch to map to a UC… ID."""
+    (source_type, youtube_id). Handles (@name), /c/ and /user/ URLs aren't
+    resolved here — they need a page fetch to map to a UC… ID; see
+    resolve_source."""
     value = raw.strip()
     if "://" in value or value.startswith(("www.", "youtube.com", "m.youtube.com")):
         parsed = urlparse(value if "://" in value else f"https://{value}")
@@ -118,7 +119,7 @@ def parse_source(raw: str) -> tuple[Literal["channel", "playlist"], str]:
         match = re.search(r"/(?:show|browse)/VL([\w-]+)", parsed.path)
         if match:
             return "playlist", match.group(1)
-        raise ValueError(f"Couldn't find a channel ID or playlist in {raw!r} — paste a /channel/UC… or playlist URL")
+        raise ValueError(f"Couldn't find a channel ID or playlist in {raw!r} — paste a channel or playlist URL")
     if value.startswith("UC"):
         return "channel", value
     if value.startswith(PLAYLIST_ID_PREFIXES):
@@ -126,6 +127,58 @@ def parse_source(raw: str) -> tuple[Literal["channel", "playlist"], str]:
     if value.startswith("VL") and value[2:].startswith(PLAYLIST_ID_PREFIXES):
         return "playlist", value[2:]
     raise ValueError(f"{raw!r} doesn't look like a channel ID (UC…) or playlist ID (PL…)")
+
+
+# /@handle, /c/<custom name> and /user/<legacy username> all name a channel
+# without its UC… ID, so they have to be resolved by fetching the page.
+_CHANNEL_ALIAS_PATH = re.compile(r"^/(@[^/]+|c/[^/]+|user/[^/]+)")
+
+
+def channel_alias_url(raw: str) -> str | None:
+    """The canonical channel page URL for a bare @handle or a /@handle,
+    /c/name or /user/name URL (any trailing tab like /videos dropped), or
+    None if raw isn't one of those."""
+    value = raw.strip()
+    if re.fullmatch(r"@[\w.\-]+", value):
+        return f"https://www.youtube.com/{value}"
+    if "://" in value or value.startswith(("www.", "youtube.com", "m.youtube.com")):
+        parsed = urlparse(value if "://" in value else f"https://{value}")
+        host = parsed.netloc.lower()
+        if host not in ("youtube.com", "www.youtube.com", "m.youtube.com"):
+            return None
+        match = _CHANNEL_ALIAS_PATH.match(parsed.path)
+        if match:
+            return f"https://www.youtube.com/{match.group(1)}"
+    return None
+
+
+def fetch_channel_id(channel_url: str) -> str | None:
+    """Resolve a channel page URL (e.g. https://www.youtube.com/@name) to
+    its UC… channel ID. playlist_items='0' fetches only the channel's own
+    metadata, not its videos."""
+    ydl_opts = {"extract_flat": "in_playlist", "playlist_items": "0", "quiet": True, "no_warnings": True}
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(channel_url, download=False) or {}
+    channel_id = info.get("channel_id") or info.get("id")
+    return channel_id if isinstance(channel_id, str) and channel_id.startswith("UC") else None
+
+
+def resolve_source(
+    raw: str,
+    fetch_id: Callable[[str], str | None] | None = None,
+) -> tuple[Literal["channel", "playlist"], str]:
+    """parse_source, plus resolving @handles and /c/ or /user/ channel URLs
+    to their UC… ID with a page fetch."""
+    alias_url = channel_alias_url(raw)
+    if alias_url is None:
+        return parse_source(raw)
+    try:
+        channel_id = (fetch_id or fetch_channel_id)(alias_url)
+    except yt_dlp.utils.DownloadError as exc:
+        raise ValueError(f"Couldn't find a YouTube channel at {alias_url}") from exc
+    if not channel_id:
+        raise ValueError(f"Couldn't find a YouTube channel at {alias_url}")
+    return "channel", channel_id
 
 
 def playlist_url(playlist_id: str) -> str:

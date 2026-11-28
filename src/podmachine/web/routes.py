@@ -28,7 +28,7 @@ from podmachine.queries import baseline_established, channel_status_rows, channe
 from podmachine.retention import delete_episode
 from podmachine.settings import get_default_retention, set_default_retention
 from podmachine.web.auth import require_admin
-from podmachine.youtube import fetch_channel_name, fetch_playlist_name, parse_source
+from podmachine.youtube import fetch_channel_name, fetch_playlist_name, resolve_source
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
@@ -166,7 +166,7 @@ def action_add_channel(
     try:
         error = None
         try:
-            source_type, youtube_id = parse_source(channel_id)
+            source_type, youtube_id = resolve_source(channel_id)
             resolved_name = name.strip()
             if not resolved_name:
                 try:
