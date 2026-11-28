@@ -11,7 +11,9 @@ from podmachine.feed import build_channel_feed
 from podmachine.poller import poll_channel
 from podmachine.processor import process_pending_videos
 from podmachine.downloader import DownloadResult
-from podmachine.youtube import VideoEntry, parse_playlist_entries, parse_source
+import yt_dlp
+
+from podmachine.youtube import VideoEntry, channel_alias_url, parse_playlist_entries, parse_source, resolve_source
 
 PLAYLIST = ChannelConfig(
     id="PLabc123", name="Some Playlist", slug="some-playlist", category="Comedy", source_type="playlist"
@@ -165,3 +167,59 @@ def test_download_fills_real_publish_date(tmp_path):
     )
     row = conn.execute("SELECT published_at FROM videos WHERE video_id = 'v1'").fetchone()
     assert row["published_at"] == "2026-08-10T12:00:00+00:00"
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ("@somehandle", "https://www.youtube.com/@somehandle"),
+        ("  @some.handle-1 ", "https://www.youtube.com/@some.handle-1"),
+        ("https://www.youtube.com/@somehandle", "https://www.youtube.com/@somehandle"),
+        ("https://www.youtube.com/@somehandle/videos?view=0", "https://www.youtube.com/@somehandle"),
+        ("youtube.com/@somehandle", "https://www.youtube.com/@somehandle"),
+        ("https://m.youtube.com/c/SomeName/featured", "https://www.youtube.com/c/SomeName"),
+        ("https://www.youtube.com/user/legacyname", "https://www.youtube.com/user/legacyname"),
+        ("UCabc", None),
+        ("https://www.youtube.com/channel/UCabc", None),
+        ("https://www.youtube.com/playlist?list=PLxyz", None),
+        ("https://example.com/@somehandle", None),
+        ("hello", None),
+    ],
+)
+def test_channel_alias_url(raw, expected):
+    assert channel_alias_url(raw) == expected
+
+
+def test_resolve_source_resolves_handle():
+    seen = []
+
+    def fake_fetch(url):
+        seen.append(url)
+        return "UCresolved"
+
+    assert resolve_source("https://www.youtube.com/@somehandle/videos", fetch_id=fake_fetch) == (
+        "channel",
+        "UCresolved",
+    )
+    assert seen == ["https://www.youtube.com/@somehandle"]
+
+
+def test_resolve_source_passes_ids_through_without_fetching():
+    def unexpected_fetch(url):
+        raise AssertionError("should not fetch for a plain ID or /channel/ URL")
+
+    assert resolve_source("UCabc", fetch_id=unexpected_fetch) == ("channel", "UCabc")
+    assert resolve_source("https://www.youtube.com/channel/UCabc", fetch_id=unexpected_fetch) == ("channel", "UCabc")
+    assert resolve_source("PLxyz", fetch_id=unexpected_fetch) == ("playlist", "PLxyz")
+
+
+@pytest.mark.parametrize(
+    "fetch",
+    [
+        lambda url: None,
+        lambda url: (_ for _ in ()).throw(yt_dlp.utils.DownloadError("404")),
+    ],
+)
+def test_resolve_source_unknown_handle_raises_value_error(fetch):
+    with pytest.raises(ValueError, match="Couldn't find a YouTube channel"):
+        resolve_source("@nobody", fetch_id=fetch)

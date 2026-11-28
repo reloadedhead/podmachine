@@ -88,7 +88,7 @@ Set `admin.password` in `config.yaml` to enable a small dashboard at
 `/admin/` — per-channel status (last poll, failures, backoff, episode
 counts), a per-channel episode list with any error messages, and buttons
 to trigger a poll or a download/tag pass by hand. From the dashboard you
-can also add a channel (a YouTube channel ID, plus a required iTunes
+can also add a channel (a channel URL, @handle or `UC…` ID, plus a required iTunes
 category picked from Apple's fixed list — display name and slug are
 fetched/generated automatically, or you can set them by hand) and remove
 one;
