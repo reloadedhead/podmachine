@@ -43,6 +43,18 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Bearer tokens for the MCP endpoint (/mcp). Only a SHA-256 hash of each
+-- token is stored; the plaintext is shown once, when it's created. See
+-- podmachine.tokens.
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    prefix TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT
+);
 """
 
 # Additive columns layered onto `videos` after the initial release. Applied

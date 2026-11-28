@@ -80,7 +80,8 @@ pull.
 | `GET /media/<slug>/<file>` | Episode audio file |
 | `GET /artwork/<slug>.jpg` | Channel cover art |
 | `GET /admin/` | Admin dashboard (channel status, episode list, manual poll/process) — only if `admin.password` is set |
-| `GET /admin/settings` | Admin settings page (default retention policy) — only if `admin.password` is set |
+| `GET /admin/settings` | Admin settings page (default retention policy, API tokens) — only if `admin.password` is set |
+| `POST /mcp` | MCP server (Streamable HTTP) for Claude and other MCP clients — requires an API token, see [MCP server](#mcp-server) |
 
 ## Admin web UI
 
@@ -110,6 +111,72 @@ has, since podcast apps need to reach it without a login prompt).
   <img src="docs/screenshots/dashboard.png" alt="Channels dashboard" width="49%">
   <img src="docs/screenshots/channel-detail.png" alt="Channel detail page" width="49%">
 </p>
+
+## MCP server
+
+podmachine includes an [MCP](https://modelcontextprotocol.io) server at
+`/mcp`, so an MCP client like Claude Code or Claude Desktop can manage the
+instance for you: "add this channel under Technology", "what failed to
+download this week?", "sync now".
+
+| Tool | What it does |
+|---|---|
+| `list_channels` | Every tracked channel/playlist: slug, status, episode counts, feed URL |
+| `get_channel` | One channel's settings and its most recent episodes |
+| `add_channel` | Add a channel URL, @handle, `UC…` ID or playlist, with an Apple Podcasts category |
+| `update_channel` | Change a channel's category and/or retention override |
+| `remove_channel` | Stop tracking a channel |
+| `delete_episode` | Delete an episode's file (tombstoned, like the admin Delete button) |
+| `queue_episode` | Download a baseline/skipped/deleted/failed episode, then start a sync |
+| `sync_now` / `sync_status` | Start a background poll + download, and check its progress |
+
+It uses the Streamable HTTP transport in stateless JSON mode, on the same
+port as everything else. Like the rest of podmachine it's meant for your
+LAN or a [Tailscale](https://tailscale.com) tailnet, not the public
+internet.
+
+**Authentication.** Every request needs `Authorization: Bearer <token>`.
+Create tokens under **Settings → API tokens** in the admin UI (each one is
+shown once, only a hash is stored, and you can revoke it there), or from
+the command line if you don't run the admin UI:
+
+```bash
+docker exec podmachine python -m podmachine.tokens create "Claude Code"
+docker exec podmachine python -m podmachine.tokens list
+docker exec podmachine python -m podmachine.tokens revoke <id>
+```
+
+With no tokens, `/mcp` rejects every request.
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http podmachine http://podmachine.local:8000/mcp \
+  --header "Authorization: Bearer pm_…"
+```
+
+**Claude Desktop** (`claude_desktop_config.json`; Desktop launches local
+servers over stdio, so [`mcp-remote`](https://www.npmjs.com/package/mcp-remote)
+bridges to the HTTP endpoint):
+
+```json
+{
+  "mcpServers": {
+    "podmachine": {
+      "command": "npx",
+      "args": ["mcp-remote", "http://podmachine.local:8000/mcp", "--allow-http",
+               "--header", "Authorization:${PODMACHINE_TOKEN}"],
+      "env": { "PODMACHINE_TOKEN": "Bearer pm_…" }
+    }
+  }
+}
+```
+
+Over Tailscale, use the machine's tailnet name instead
+(`http://<pi-name>.<tailnet>.ts.net:8000/mcp`). Claude's web and mobile
+custom connectors reach servers from Anthropic's cloud, so they can't see a
+LAN or tailnet address; exposing podmachine publicly for them would also
+need OAuth, which isn't implemented.
 
 ## Episode retention
 

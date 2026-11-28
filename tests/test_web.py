@@ -388,7 +388,7 @@ def test_action_add_channel_rejects_duplicate_slug(client):
 
 
 def test_action_add_channel_autofetches_name_and_slug(client, monkeypatch):
-    monkeypatch.setattr("podmachine.web.routes.fetch_channel_name", lambda channel_id: "Fetched Name")
+    monkeypatch.setattr("podmachine.channel_service.fetch_channel_name", lambda channel_id: "Fetched Name")
     response = client.post(
         "/admin/channels", data={"channel_id": "UC2", "category": "Comedy"}, auth=("admin", "secret123")
     )
@@ -400,7 +400,7 @@ def test_action_add_channel_autofetches_name_and_slug(client, monkeypatch):
 
 
 def test_action_add_channel_dedupes_slug_collision(client, monkeypatch):
-    monkeypatch.setattr("podmachine.web.routes.fetch_channel_name", lambda channel_id: "Example Channel")
+    monkeypatch.setattr("podmachine.channel_service.fetch_channel_name", lambda channel_id: "Example Channel")
     response = client.post(
         "/admin/channels", data={"channel_id": "UC2", "category": "Comedy"}, auth=("admin", "secret123")
     )
@@ -417,7 +417,7 @@ def test_action_add_channel_fetch_failure_shows_error(client, monkeypatch):
     def raise_error(channel_id):
         raise requests.RequestException("network down")
 
-    monkeypatch.setattr("podmachine.web.routes.fetch_channel_name", raise_error)
+    monkeypatch.setattr("podmachine.channel_service.fetch_channel_name", raise_error)
     response = client.post(
         "/admin/channels", data={"channel_id": "UC2", "category": "Comedy"}, auth=("admin", "secret123")
     )
@@ -429,7 +429,7 @@ def test_action_add_channel_manual_name_and_slug_skip_fetch(client, monkeypatch)
     def unexpected_fetch(channel_id):
         raise AssertionError("fetch_channel_name should not be called when name is provided")
 
-    monkeypatch.setattr("podmachine.web.routes.fetch_channel_name", unexpected_fetch)
+    monkeypatch.setattr("podmachine.channel_service.fetch_channel_name", unexpected_fetch)
     response = client.post(
         "/admin/channels",
         data={"channel_id": "UC2", "name": "Manual Name", "slug": "manual-slug", "category": "Comedy"},
@@ -443,8 +443,8 @@ def test_action_add_playlist_from_url(client, monkeypatch):
     def unexpected_channel_fetch(channel_id):
         raise AssertionError("fetch_channel_name should not be called for a playlist")
 
-    monkeypatch.setattr("podmachine.web.routes.fetch_channel_name", unexpected_channel_fetch)
-    monkeypatch.setattr("podmachine.web.routes.fetch_playlist_name", lambda playlist_id: "Best Bits")
+    monkeypatch.setattr("podmachine.channel_service.fetch_channel_name", unexpected_channel_fetch)
+    monkeypatch.setattr("podmachine.channel_service.fetch_playlist_name", lambda playlist_id: "Best Bits")
     response = client.post(
         "/admin/channels",
         data={"channel_id": "https://www.youtube.com/playlist?list=PLbest", "category": "Comedy"},
@@ -598,7 +598,7 @@ def test_action_update_default_retention_rejects_count_without_keep_latest(clien
 
 def test_action_add_channel_from_handle_url(client, monkeypatch):
     monkeypatch.setattr("podmachine.youtube.fetch_channel_id", lambda url: "UChandle")
-    monkeypatch.setattr("podmachine.web.routes.fetch_channel_name", lambda channel_id: "Handle Channel")
+    monkeypatch.setattr("podmachine.channel_service.fetch_channel_name", lambda channel_id: "Handle Channel")
     response = client.post(
         "/admin/channels",
         data={"channel_id": "https://www.youtube.com/@handlechannel", "category": "Comedy"},
@@ -618,3 +618,36 @@ def test_action_add_channel_unknown_handle_shows_error(client, monkeypatch):
     )
     assert response.status_code == 400
     assert "find a YouTube channel" in response.text
+
+
+def test_settings_page_lists_api_tokens_section(client):
+    response = client.get("/admin/settings", auth=("admin", "secret123"))
+    assert response.status_code == 200
+    assert 'id="api-tokens"' in response.text
+    assert "http://podmachine.local:8000/mcp" in response.text
+
+
+def test_create_token_shows_it_once_and_revoke_removes_it(client):
+    response = client.post("/admin/settings/tokens", data={"name": "my-test-token"}, auth=("admin", "secret123"))
+    assert response.status_code == 200
+    token = re.search(r'<code class="token-value">(pm_[^<]+)</code>', response.text).group(1)
+
+    page = client.get("/admin/settings", auth=("admin", "secret123")).text
+    assert "my-test-token" in page and token not in page and token[:9] in page
+
+    conn = connect(client.app.state.db_path)
+    token_id = conn.execute("SELECT id FROM api_tokens").fetchone()["id"]
+    conn.close()
+    response = client.post(f"/admin/settings/tokens/{token_id}/revoke", auth=("admin", "secret123"))
+    assert response.status_code == 200
+    assert "my-test-token" not in response.text
+    assert client.post(f"/admin/settings/tokens/{token_id}/revoke", auth=("admin", "secret123")).status_code == 404
+
+
+def test_create_token_requires_a_name(client):
+    response = client.post("/admin/settings/tokens", data={"name": " "}, auth=("admin", "secret123"))
+    assert response.status_code == 400
+
+
+def test_token_actions_require_auth(client):
+    assert client.post("/admin/settings/tokens", data={"name": "x"}).status_code == 401

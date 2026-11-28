@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import Route
 
 from podmachine.channels import get_channel as db_get_channel
 from podmachine.channels import import_channels_from_config_if_empty
@@ -15,6 +16,7 @@ from podmachine.channels import list_channels as db_list_channels
 from podmachine.config import load_config
 from podmachine.db import connect, init_db
 from podmachine.feed import build_channel_feed
+from podmachine.mcp_server import build_session_manager, create_mcp_server, mcp_endpoint
 from podmachine.poller import poll_all_channels
 from podmachine.processor import process_pending_videos
 from podmachine.queries import channel_status_rows
@@ -50,13 +52,20 @@ async def lifespan(app: FastAPI):
         config.poll_interval_minutes,
     )
     app.state.scheduler = start_scheduler(config, app.state.db_path)
-    yield
+    # A session manager can only run once, so build a fresh MCP server per
+    # app lifespan rather than one at import time.
+    app.state.mcp_session_manager = build_session_manager(create_mcp_server(app.state))
+    async with app.state.mcp_session_manager.run():
+        yield
     app.state.scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="podmachine", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
 app.include_router(admin_router)
+# A raw ASGI route (not a FastAPI endpoint): the MCP transport reads and
+# writes the request itself. Bearer-token auth happens inside mcp_endpoint.
+app.router.routes.append(Route("/mcp", endpoint=mcp_endpoint, methods=["GET", "POST", "DELETE"]))
 
 
 @app.get("/healthz")
