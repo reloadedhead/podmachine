@@ -681,3 +681,39 @@ code {
   .settings-grid { padding: 1.1rem; }
   .settings-footer { padding: 0.75rem 1.1rem; }
 }
+
+/* API tokens (Settings) */
+#api-tokens { margin-top: 1.25rem; }
+#api-tokens .retention-form { margin-top: 0.9rem; }
+#api-tokens .retention-form input[type="text"] { width: 16rem; max-width: 100%; }
+.new-token {
+  margin-top: 0.9rem;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: var(--ok-bg);
+}
+.new-token p { margin: 0 0 0.5rem; font-size: 0.9rem; }
+.token-value { display: block; overflow-wrap: anywhere; user-select: all; }
+.token-table { margin-top: 1rem; }
+
+@media (max-width: 680px) {
+  .token-table, .token-table thead, .token-table tbody, .token-table tr, .token-table td {
+    display: block;
+    width: 100%;
+  }
+  .token-table thead { display: none; }
+  .token-table tbody tr { border-bottom: 1px solid var(--border); padding: 0.75rem 0; }
+  .token-table tbody tr:last-child { border-bottom: none; }
+  .token-table td { border-bottom: none; padding: 0.25rem 0; }
+  .token-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin-bottom: 0.15rem;
+  }
+  .token-table td.actions-cell button { width: 100%; margin-top: 0.4rem; }
+}

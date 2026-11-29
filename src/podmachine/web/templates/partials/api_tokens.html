@@ -1,0 +1,43 @@
+<section id="api-tokens" class="card">
+  <h2>API tokens</h2>
+  <p class="hint">
+    For the MCP server at <code>{{ mcp_url }}</code>: an MCP client such as Claude Code sends one of these as
+    <code>Authorization: Bearer &lt;token&gt;</code>. Revoking a token cuts that client off immediately.
+  </p>
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  {% if new_token %}
+  <div class="new-token">
+    <p><strong>New token “{{ new_token_name }}”.</strong> Copy it now: it isn’t stored and won’t be shown again.</p>
+    <code class="token-value">{{ new_token }}</code>
+  </div>
+  {% endif %}
+  <form hx-post="/admin/settings/tokens" hx-target="#api-tokens" hx-swap="outerHTML" class="retention-form">
+    <label>Name
+      <input type="text" name="name" placeholder="e.g. Claude Code on my laptop" required>
+    </label>
+    <button type="submit" class="btn btn-primary">Create token</button>
+  </form>
+  {% if tokens %}
+  <table class="token-table">
+    <thead>
+      <tr><th>Name</th><th>Token</th><th>Created</th><th>Last used</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for t in tokens %}
+      <tr>
+        <td data-label="Name">{{ t.name }}</td>
+        <td data-label="Token"><code>{{ t.prefix }}…</code></td>
+        <td data-label="Created"><time datetime="{{ t.created_at }}">{{ t.created_at }}</time></td>
+        <td data-label="Last used">{% if t.last_used_at %}<time datetime="{{ t.last_used_at }}">{{ t.last_used_at }}</time>{% else %}never{% endif %}</td>
+        <td class="actions-cell">
+          <button class="btn btn-danger" hx-post="/admin/settings/tokens/{{ t.id }}/revoke" hx-target="#api-tokens" hx-swap="outerHTML"
+                  hx-confirm="Revoke “{{ t.name }}”? Clients using it stop working right away.">Revoke</button>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="hint">No tokens yet, so the MCP server rejects every request.</p>
+  {% endif %}
+</section>

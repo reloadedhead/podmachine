@@ -3,21 +3,17 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import requests
-import yt_dlp
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
+from podmachine.channel_service import add_channel_from_source
 from podmachine.channels import (
     DuplicateChannelError,
-    add_channel,
     delete_channel,
     get_channel,
     list_channels,
-    slugify,
-    unique_slug,
     update_channel_category,
     update_channel_retention,
 )
@@ -27,8 +23,8 @@ from podmachine.processor import process_pending_videos, retry_video
 from podmachine.queries import baseline_established, channel_status_rows, channel_videos
 from podmachine.retention import delete_episode
 from podmachine.settings import get_default_retention, set_default_retention
+from podmachine.tokens import create_token, list_tokens, revoke_token
 from podmachine.web.auth import require_admin
-from podmachine.youtube import fetch_channel_name, fetch_playlist_name, resolve_source
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
 
@@ -95,11 +91,51 @@ def settings_page(request: Request) -> HTMLResponse:
     conn = connect(request.app.state.db_path)
     try:
         default_retention = get_default_retention(conn)
+        tokens_context = _tokens_context(request, conn)
     finally:
         conn.close()
     return templates.TemplateResponse(
-        request, "settings.html", {"default_retention": default_retention, "error": None}
+        request, "settings.html", {"default_retention": default_retention, "error": None, "tokens_ctx": tokens_context}
     )
+
+
+def _tokens_context(request: Request, conn: sqlite3.Connection, **extra) -> dict:
+    return {
+        "tokens": list_tokens(conn),
+        "mcp_url": f"{request.app.state.config.base_url}/mcp",
+        "error": None,
+        "new_token": None,
+        "new_token_name": None,
+        **extra,
+    }
+
+
+@router.post("/settings/tokens", response_class=HTMLResponse)
+def action_create_token(request: Request, name: str = Form("")) -> HTMLResponse:
+    conn = connect(request.app.state.db_path)
+    try:
+        try:
+            token = create_token(conn, name)
+        except ValueError as exc:
+            context = _tokens_context(request, conn, error=str(exc))
+        else:
+            context = _tokens_context(request, conn, new_token=token, new_token_name=name.strip())
+    finally:
+        conn.close()
+    status_code = 400 if context["error"] else 200
+    return templates.TemplateResponse(request, "partials/api_tokens.html", context, status_code=status_code)
+
+
+@router.post("/settings/tokens/{token_id}/revoke", response_class=HTMLResponse)
+def action_revoke_token(request: Request, token_id: int) -> HTMLResponse:
+    conn = connect(request.app.state.db_path)
+    try:
+        if not revoke_token(conn, token_id):
+            raise HTTPException(status_code=404, detail="Unknown token")
+        context = _tokens_context(request, conn)
+    finally:
+        conn.close()
+    return templates.TemplateResponse(request, "partials/api_tokens.html", context)
 
 
 @router.get("/partials/channels", response_class=HTMLResponse)
@@ -166,33 +202,7 @@ def action_add_channel(
     try:
         error = None
         try:
-            source_type, youtube_id = resolve_source(channel_id)
-            resolved_name = name.strip()
-            if not resolved_name:
-                try:
-                    if source_type == "playlist":
-                        resolved_name = fetch_playlist_name(youtube_id)
-                    else:
-                        resolved_name = fetch_channel_name(youtube_id)
-                except (requests.RequestException, yt_dlp.utils.DownloadError):
-                    resolved_name = None
-                if not resolved_name:
-                    raise ValueError(
-                        f"Couldn't fetch a {source_type} name for {youtube_id!r} — enter one manually"
-                    )
-
-            resolved_slug = slug.strip() or unique_slug(conn, slugify(resolved_name))
-
-            add_channel(
-                conn,
-                ChannelConfig(
-                    id=youtube_id,
-                    name=resolved_name,
-                    slug=resolved_slug,
-                    category=category,
-                    source_type=source_type,
-                ),
-            )
+            add_channel_from_source(conn, channel_id, category, name=name, slug=slug)
         except (DuplicateChannelError, ValidationError, ValueError) as exc:
             error = str(exc)
 

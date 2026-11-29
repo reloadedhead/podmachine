@@ -5,4 +5,7 @@
     <h1>Settings</h1>
   </div>
   {% include "partials/default_retention.html" %}
+  {% with tokens=tokens_ctx.tokens, mcp_url=tokens_ctx.mcp_url, new_token=None, new_token_name=None, error=None %}
+    {% include "partials/api_tokens.html" %}
+  {% endwith %}
 {% endblock %}
