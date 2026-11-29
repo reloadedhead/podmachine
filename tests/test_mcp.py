@@ -118,6 +118,7 @@ def test_list_channels(client, token):
     assert not is_error
     [channel] = result["channels"]
     assert channel["slug"] == "example-channel"
+    assert channel["category"] == "Comedy"
     assert channel["feed_url"] == "http://podmachine.local:8000/feeds/example-channel.xml"
 
 

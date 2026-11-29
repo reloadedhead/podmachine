@@ -88,10 +88,13 @@ def create_mcp_server(state: Any) -> MCPServer:
         poll, failures, backoff) and episode counts by status."""
         conn = db()
         try:
-            rows = channel_status_rows(conn, list_channels(conn))
+            channels = list_channels(conn)
+            rows = channel_status_rows(conn, channels)
         finally:
             conn.close()
+        categories = {c.slug: c.category for c in channels}
         for row in rows:
+            row["category"] = categories[row["slug"]]
             row["feed_url"] = feed_url(row["slug"])
             row.pop("has_avatar", None)
             row.pop("is_playlist", None)
