@@ -6,8 +6,10 @@ poll_interval_minutes: 20
 base_url: "http://podmachine.local:8000"
 
 # Optional: enables the admin web UI at /admin/ (channel status, episode
-# list, manual poll/process/run buttons), protected with HTTP Basic auth
-# using this shared password. Unset (the default) disables /admin/ entirely.
+# list, manual poll/process/run buttons), protected by a login page that
+# asks for this shared secret (shown as "PIN"; any string works, there are no
+# users). Changing it logs out every browser. Unset (the default) disables
+# /admin/ entirely.
 # admin:
 #   password: "change-me"
 
