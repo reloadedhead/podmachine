@@ -65,7 +65,7 @@ pull.
 | `retention.strategy` | `none` (default) or `count` — bootstrap only, see above. See "Episode retention" below |
 | `retention.keep_latest` | Episodes to keep per channel when `strategy: count` — bootstrap only |
 | `channels[].retention` | Optional per-channel override, set from a channel's admin page — replaces the global retention policy entirely for that channel, not merged |
-| `admin.password` | Optional. Set to enable the admin web UI at `/admin/`, protected with this shared HTTP Basic auth password. Unset disables `/admin/` entirely (404) |
+| `admin.password` | Optional. Set to enable the admin web UI at `/admin/`. It's the PIN the login page asks for (any string; there are no users). Unset disables `/admin/` entirely (404) |
 
 ## Endpoints
 
@@ -103,9 +103,14 @@ database, not config.yaml — no restart needed. It's server-rendered
 HTML with [htmx](https://htmx.org) for the interactive bits (auto-refreshing
 tables, in-place button actions) — no JS framework, no build step; htmx
 itself is vendored into the image rather than loaded from a CDN. It's
-protected with HTTP Basic auth using the shared password (the rest of the
-API — feeds, media, JSON endpoints — stays unauthenticated, as it always
-has, since podcast apps need to reach it without a login prompt).
+protected by a login page that asks only for a PIN, which is the
+`admin.password` value; there are no user accounts. Logging in sets a
+signed session cookie (valid 30 days, scoped to `/admin`), and **Log out**
+in the header clears it. Changing `admin.password` invalidates every
+existing session. After 5 wrong PINs from the same address, further
+attempts are refused for 5 minutes. The rest of the API (feeds, media,
+JSON endpoints) stays unauthenticated, as it always has, since podcast
+apps need to reach it without a login prompt.
 
 <p align="center">
   <img src="docs/screenshots/dashboard.png" alt="Channels dashboard" width="49%">

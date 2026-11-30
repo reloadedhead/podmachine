@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
@@ -24,9 +24,20 @@ from podmachine.queries import baseline_established, channel_status_rows, channe
 from podmachine.retention import delete_episode
 from podmachine.settings import get_default_retention, set_default_retention
 from podmachine.tokens import create_token, list_tokens, revoke_token
-from podmachine.web.auth import require_admin
+from podmachine.web.auth import (
+    clear_session_cookie,
+    configured_secret,
+    is_logged_in,
+    require_admin,
+    safe_next,
+    secret_matches,
+    set_session_cookie,
+)
 
 router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin)])
+# Login/logout live outside the gated router: the login page has to be
+# reachable without a session (but still 404s when no secret is configured).
+auth_router = APIRouter(prefix="/admin")
 
 def _sync_context(request: Request) -> dict:
     # One snapshot per render, so a response's partials all agree.
@@ -72,6 +83,52 @@ def _find_video(conn: sqlite3.Connection, slug: str, video_id: str) -> sqlite3.R
 # queued) or done (already downloaded) — those aren't offered the button.
 # 'failed' has its own dedicated Retry action instead.
 QUEUEABLE_STATUSES = {"baseline", "skipped_short", "deleted"}
+
+
+def _client_key(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _render_login(request: Request, next_path: str, error: str | None = None, status_code: int = 200) -> HTMLResponse:
+    return templates.TemplateResponse(
+        request,
+        "login.html",
+        {"next": next_path, "error": error},
+        status_code=status_code,
+    )
+
+
+@auth_router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, next: str | None = None) -> HTMLResponse:
+    configured_secret(request)
+    if is_logged_in(request):
+        return RedirectResponse(safe_next(next), status_code=303)
+    return _render_login(request, safe_next(next))
+
+
+@auth_router.post("/login", response_class=HTMLResponse)
+def login_submit(request: Request, pin: str = Form(""), next: str = Form("")) -> HTMLResponse:
+    secret = configured_secret(request)
+    target = safe_next(next)
+    throttle = request.app.state.login_throttle
+    key = _client_key(request)
+    if throttle.blocked(key):
+        return _render_login(request, target, "Too many wrong attempts. Wait a few minutes and try again.", 429)
+    if not secret_matches(pin, secret):
+        throttle.record_failure(key)
+        return _render_login(request, target, "That PIN isn't right. Try again.", 401)
+    throttle.reset(key)
+    response = RedirectResponse(target, status_code=303)
+    set_session_cookie(response, request, secret)
+    return response
+
+
+@auth_router.post("/logout")
+def logout(request: Request) -> RedirectResponse:
+    configured_secret(request)
+    response = RedirectResponse("/admin/login", status_code=303)
+    clear_session_cookie(response)
+    return response
 
 
 @router.get("/", response_class=HTMLResponse)

@@ -13,12 +13,17 @@
 <body>
   <header>
     <a href="/admin/" class="brand"><span class="brand-accent">pod</span>machine</a>
+    {% block nav %}
     <nav class="nav">
       <a href="/admin/" {% if request.url.path == '/admin/' %}class="active"{% endif %}>Channels</a>
       <a href="/admin/settings" {% if request.url.path == '/admin/settings' %}class="active"{% endif %}>Settings</a>
+      <form method="post" action="/admin/logout" class="nav-logout">
+        <button type="submit" class="nav-link-button">Log out</button>
+      </form>
     </nav>
+    {% endblock %}
   </header>
-  <main>
+  <main{% block main_class %}{% endblock %}>
     {% block content %}{% endblock %}
   </main>
   <script>

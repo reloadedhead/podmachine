@@ -23,6 +23,8 @@ from podmachine.queries import channel_status_rows
 from podmachine.scheduler import run_cycle, start_scheduler
 from podmachine.settings import import_default_retention_from_config_if_unset
 from podmachine.sync import SyncManager
+from podmachine.web.auth import LoginThrottle
+from podmachine.web.routes import auth_router as admin_auth_router
 from podmachine.web.routes import router as admin_router
 
 logging.basicConfig(
@@ -37,6 +39,7 @@ async def lifespan(app: FastAPI):
     config = load_config()
     app.state.config = config
     app.state.sync = SyncManager()
+    app.state.login_throttle = LoginThrottle()
     app.state.db_path = config.data_dir / "podmachine.sqlite3"
     init_db(app.state.db_path)
     conn = connect(app.state.db_path)
@@ -62,6 +65,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="podmachine", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
+app.include_router(admin_auth_router)
 app.include_router(admin_router)
 # A raw ASGI route (not a FastAPI endpoint): the MCP transport reads and
 # writes the request itself. Bearer-token auth happens inside mcp_endpoint.
