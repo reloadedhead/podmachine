@@ -79,10 +79,13 @@ def poll_channel(
 
     if not baseline_established:
         # First time we've seen this channel: record everything currently
-        # listed as 'baseline' so nothing gets queued for download. Only
-        # videos discovered on later polls should ever become 'pending'.
+        # listed as 'baseline' so the back catalogue isn't downloaded, then
+        # queue just the latest video. Without it the feed would have no
+        # episodes until the next upload, and podcast apps may refuse to
+        # add an empty feed.
         for entry in entries:
             _insert_video(conn, channel.slug, entry, status="baseline", now=now)
+        queued = _queue_latest_baseline_video(conn, channel, entries)
         conn.execute(
             "INSERT INTO channel_state (slug, channel_id, baseline_established, last_polled_at) "
             "VALUES (?, ?, 1, ?) "
@@ -90,7 +93,7 @@ def poll_channel(
             (channel.slug, channel.id, now),
         )
         conn.commit()
-        return PollResult(channel.slug, True, 0, 0)
+        return PollResult(channel.slug, True, queued, 0)
 
     known_ids = {
         r["video_id"]
@@ -179,6 +182,35 @@ def _reset_poll_failure_state(conn: sqlite3.Connection, channel: ChannelConfig) 
 
 def _record_poll_success(conn: sqlite3.Connection, channel: ChannelConfig) -> None:
     _reset_poll_failure_state(conn, channel)
+
+
+def _queue_latest_baseline_video(
+    conn: sqlite3.Connection, channel: ChannelConfig, entries: list[VideoEntry]
+) -> int:
+    """Mark the most recently published entry 'pending'. Returns how many
+    videos were queued (0 or 1)."""
+    # A video already tracked under another slug (e.g. a playlist overlapping
+    # its own channel) wasn't inserted for this one, so it can't fill this feed.
+    own_ids = {
+        r["video_id"]
+        for r in conn.execute(
+            "SELECT video_id FROM videos WHERE channel_slug = ? AND status = 'baseline'", (channel.slug,)
+        )
+    }
+    candidates = [
+        entry
+        for entry in entries
+        if entry.video_id in own_ids and (channel.is_playlist or not entry.is_short)
+    ]
+    if not candidates:
+        return 0
+    if channel.is_playlist:
+        # Playlist entries often lack dates and all share the discovery time;
+        # most playlists append new videos at the end, so ties go to the last.
+        candidates.reverse()
+    latest = max(candidates, key=lambda entry: datetime.fromisoformat(entry.published_at))
+    conn.execute("UPDATE videos SET status = 'pending' WHERE video_id = ?", (latest.video_id,))
+    return 1
 
 
 def _insert_video(

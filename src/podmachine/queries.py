@@ -53,6 +53,23 @@ def baseline_established(conn: sqlite3.Connection, channel_slug: str) -> bool:
     return bool(row["baseline_established"]) if row else False
 
 
+def feed_state(conn: sqlite3.Connection, channel_slug: str) -> str:
+    """Whether a channel's feed has episodes yet, and if not, why: 'ready',
+    'downloading' (one is on its way), 'failed', 'nothing_queued' (videos
+    listed, none downloading) or 'no_videos'."""
+    statuses = {
+        row["status"]
+        for row in conn.execute("SELECT DISTINCT status FROM videos WHERE channel_slug = ?", (channel_slug,))
+    }
+    if "done" in statuses:
+        return "ready"
+    if statuses & {"pending", "downloading"}:
+        return "downloading"
+    if "failed" in statuses:
+        return "failed"
+    return "nothing_queued" if statuses else "no_videos"
+
+
 def channel_videos(conn: sqlite3.Connection, channel_slug: str, limit: int = 200) -> list[sqlite3.Row]:
     """Most recently discovered episodes for one channel, for the admin detail page."""
     return conn.execute(

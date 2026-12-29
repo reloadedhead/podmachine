@@ -192,9 +192,40 @@ def test_baseline_indicators_shown_until_established(client):
 
     assert "badge-loading" not in client.get("/admin/").text
     detail = client.get("/admin/channels/example-channel")
-    assert "baseline-notice" not in detail.text
-    partial = client.get("/admin/partials/channels/example-channel/videos")
-    assert "baseline-notice" not in partial.text
+    assert "establish baseline" not in detail.text
+
+
+@pytest.mark.parametrize(
+    "statuses, expected",
+    [
+        ([], "No videos found yet"),
+        (["baseline", "skipped_short", "deleted"], "on an episode below"),
+        (["baseline", "pending"], "Feed not ready yet"),
+        (["failed", "downloading"], "Feed not ready yet"),
+        (["baseline", "failed"], "failed to download"),
+        (["baseline", "failed", "pending", "done"], None),
+    ],
+)
+def test_empty_feed_notice_shown_until_an_episode_is_downloaded(client, statuses, expected):
+    _mark_baseline_established(client, "example-channel")
+    conn = connect(client.app.state.db_path)
+    for i, status in enumerate(statuses):
+        conn.execute(
+            "INSERT INTO videos (video_id, channel_slug, title, published_at, status, discovered_at) "
+            "VALUES (?, 'example-channel', 'A video', '2026-08-10T12:00:00+00:00', ?, '2026-08-10T12:00:00+00:00')",
+            (f"v{i}", status),
+        )
+    conn.commit()
+    conn.close()
+
+    # The page itself, and the partial that refreshes it.
+    for url in ("/admin/channels/example-channel", "/admin/partials/channels/example-channel/videos"):
+        text = client.get(url).text
+        if expected is None:
+            assert "baseline-notice" not in text
+        else:
+            assert "baseline-notice" in text
+            assert expected in text
 
 
 def test_dashboard_has_one_sync_button_and_no_poll_or_process_buttons(client):

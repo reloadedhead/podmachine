@@ -49,8 +49,8 @@ REQUEUEABLE_STATUSES = {"baseline", "skipped_short", "deleted", "failed"}
 INSTRUCTIONS = """\
 podmachine turns YouTube channels and playlists into podcast feeds.
 Each tracked source is identified by its slug. New channels start by
-recording a baseline (existing videos are not downloaded); only videos
-published after that are downloaded automatically. Use queue_episode to
+recording a baseline: of the existing videos only the latest is downloaded;
+after that, only newly published ones are downloaded automatically. Use queue_episode to
 download an older one on purpose."""
 
 
@@ -149,7 +149,7 @@ def create_mcp_server(state: Any) -> MCPServer:
             "source_type": channel.source_type,
             "category": channel.category,
             "feed_url": feed_url(channel.slug),
-            "note": "Added. The next poll records a baseline; only videos published after that are downloaded.",
+            "note": "Added. The next poll downloads the latest video and records the rest as a baseline; after that, only new videos are downloaded.",
         }
 
     @mcp.tool(annotations=ToolAnnotations(destructive_hint=False, idempotent_hint=True, open_world_hint=False))

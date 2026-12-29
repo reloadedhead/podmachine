@@ -4,6 +4,7 @@ from pathlib import Path
 from podmachine.channels import import_channels_from_config_if_empty
 from podmachine.config import AppConfig, ChannelConfig, RetentionConfig
 from podmachine.db import connect, init_db
+from podmachine.feed import build_channel_feed
 from podmachine.downloader import DownloadResult
 from podmachine.scheduler import run_cycle, start_scheduler
 from podmachine.settings import import_default_retention_from_config_if_unset
@@ -51,7 +52,7 @@ def no_avatar(channel_id):
     return None
 
 
-def test_run_cycle_first_poll_establishes_baseline_without_downloading(tmp_path):
+def test_run_cycle_first_poll_downloads_only_the_latest_video(tmp_path):
     config = make_config(tmp_path, [CHANNEL])
     db_path = tmp_path / "podmachine.sqlite3"
     setup_db(db_path, config)
@@ -62,7 +63,10 @@ def test_run_cycle_first_poll_establishes_baseline_without_downloading(tmp_path)
         download_calls.append(video_id)
         return fake_download(video_id, channel_slug, media_dir)
 
-    catalog = [make_entry("old1"), make_entry("old2")]
+    catalog = [
+        make_entry("latest", "2026-08-10T00:00:00+00:00"),
+        make_entry("old1", "2026-08-01T00:00:00+00:00"),
+    ]
     result = run_cycle(
         config,
         db_path,
@@ -73,8 +77,11 @@ def test_run_cycle_first_poll_establishes_baseline_without_downloading(tmp_path)
     )
 
     assert result["poll_results"][0]["baseline_established_now"] is True
-    assert result["process_results"] == []
-    assert download_calls == []
+    assert download_calls == ["latest"]
+
+    # The point of downloading it: the feed has an episode right away.
+    feed = build_channel_feed(connect(db_path), CHANNEL, config.base_url)
+    assert feed.count("<item>") == 1
 
 
 def test_run_cycle_downloads_newly_discovered_video_in_same_cycle(tmp_path):
@@ -87,6 +94,7 @@ def test_run_cycle_downloads_newly_discovered_video_in_same_cycle(tmp_path):
         config,
         db_path,
         fetch_fn=lambda channel_id: baseline_catalog,
+        download_fn=fake_download,
         tag_fn=lambda *a, **kw: None,
         avatar_url_fn=no_avatar,
     )
@@ -143,7 +151,17 @@ def test_run_cycle_applies_configured_retention_policy(tmp_path):
     setup_db(db_path, config)
 
     baseline_catalog = [make_entry("old1", "2026-08-01T00:00:00+00:00")]
-    run_cycle(config, db_path, fetch_fn=lambda channel_id: baseline_catalog, avatar_url_fn=no_avatar)
+    result = run_cycle(
+        config,
+        db_path,
+        fetch_fn=lambda channel_id: baseline_catalog,
+        download_fn=fake_download,
+        tag_fn=lambda *a, **kw: None,
+        avatar_url_fn=no_avatar,
+    )
+
+    # Only one 'done' episode exists, so there's nothing to delete yet.
+    assert result["retention_deleted"] == 0
 
     updated_catalog = baseline_catalog + [make_entry("new1", "2026-08-10T00:00:00+00:00")]
     result = run_cycle(
@@ -155,13 +173,10 @@ def test_run_cycle_applies_configured_retention_policy(tmp_path):
         avatar_url_fn=no_avatar,
     )
 
-    # old1 was baseline (never downloaded), new1 just got downloaded.
-    # Retention (keep_latest=1) should have nothing to delete yet since
-    # only one 'done' episode exists.
-    assert result["retention_deleted"] == 0
+    # With keep_latest=1, old1 makes way for new1.
+    assert result["retention_deleted"] == 1
 
-    # Now a second new episode arrives; with keep_latest=1 the older of
-    # the two 'done' episodes should be deleted this cycle.
+    # And new1 for the next new episode.
     second_catalog = updated_catalog + [make_entry("new2", "2026-08-11T00:00:00+00:00")]
     result2 = run_cycle(
         config,

@@ -245,8 +245,10 @@ docker run --rm -v "$(pwd)":/app -w /app python:3.12-slim-bookworm \
   `/tmp` (tmpfs) are writable. Verified end-to-end under both restrictions:
   real downloads, tagging, and feed/media serving all still work; writing
   anywhere else in the container fails as intended.
-- Only videos published *after* a channel is added are downloaded — no
-  history backfill.
+- When a channel is added, only its latest video is downloaded (skipping
+  Shorts, except in playlists), so the feed has an episode for podcast apps
+  that refuse to add an empty one. The rest of its history isn't
+  backfilled; after that, only newly published videos are downloaded.
 - YouTube Shorts are skipped, detected directly from the RSS entry's link
   (`/shorts/...` vs `/watch?v=...`) — no extra request needed.
 - The Docker image bundles Deno as yt-dlp's JS runtime, required for
