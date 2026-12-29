@@ -12,6 +12,28 @@
       <p class="baseline-notice-title">Waiting to establish baseline</p>
       <p class="baseline-notice-body">This {{ kind }}'s existing videos get listed on the next sync, and only the latest one downloads. Use <strong>Sync now</strong> on the <a href="/admin/">Channels</a> page to start right away.</p>
       {% endif %}
+      {% if feed_state != 'ready' %}
+      <p class="baseline-notice-body">Wait for the first episode to finish downloading before adding this feed to your podcast app. Some apps may reject feeds with no episodes.</p>
+      {% endif %}
+    </div>
+  </div>
+  {% elif feed_state != 'ready' %}
+  <div class="baseline-notice" role="status">
+    {% if feed_state == 'downloading' %}<span class="spinner" aria-hidden="true"></span>{% endif %}
+    <div>
+      {% if feed_state == 'downloading' %}
+      <p class="baseline-notice-title">Feed not ready yet</p>
+      <p class="baseline-notice-body">Wait for the first episode to finish downloading before adding this feed to your podcast app. Some apps may reject feeds with no episodes.</p>
+      {% elif feed_state == 'failed' %}
+      <p class="baseline-notice-title">Feed is empty</p>
+      <p class="baseline-notice-body">The first episode failed to download. Use <strong>Retry</strong> below, or <strong>Queue</strong> another one, before adding this feed to your podcast app. Some apps may reject feeds with no episodes.</p>
+      {% elif feed_state == 'nothing_queued' %}
+      <p class="baseline-notice-title">Feed is empty</p>
+      <p class="baseline-notice-body">Use <strong>Queue</strong> on an episode below before adding this feed to your podcast app. Some apps may reject feeds with no episodes.</p>
+      {% else %}
+      <p class="baseline-notice-title">Feed is empty</p>
+      <p class="baseline-notice-body">No videos found yet. Wait for the first episode before adding this feed to your podcast app. Some apps may reject feeds with no episodes.</p>
+      {% endif %}
     </div>
   </div>
   {% endif %}

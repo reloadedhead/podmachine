@@ -20,7 +20,7 @@ from podmachine.channels import (
 from podmachine.config import ChannelConfig, ITUNES_CATEGORIES, RetentionConfig
 from podmachine.db import connect
 from podmachine.processor import process_pending_videos, retry_video
-from podmachine.queries import baseline_established, channel_status_rows, channel_videos
+from podmachine.queries import baseline_established, channel_status_rows, channel_videos, feed_state
 from podmachine.retention import delete_episode
 from podmachine.settings import get_default_retention, set_default_retention
 from podmachine.tokens import create_token, list_tokens, revoke_token
@@ -212,6 +212,7 @@ def channel_detail(request: Request, slug: str) -> HTMLResponse:
         channel = _find_channel(conn, slug)
         videos = channel_videos(conn, slug)
         baseline = baseline_established(conn, slug)
+        feed = feed_state(conn, slug)
         default_retention = get_default_retention(conn)
     finally:
         conn.close()
@@ -223,6 +224,7 @@ def channel_detail(request: Request, slug: str) -> HTMLResponse:
             "channel": channel,
             "videos": videos,
             "baseline_established": baseline,
+            "feed_state": feed,
             "default_retention": default_retention,
             "categories": ITUNES_CATEGORIES,
             "feed_url": feed_url,
@@ -238,12 +240,13 @@ def channel_videos_partial(request: Request, slug: str) -> HTMLResponse:
         channel = _find_channel(conn, slug)
         videos = channel_videos(conn, slug)
         baseline = baseline_established(conn, slug)
+        feed = feed_state(conn, slug)
     finally:
         conn.close()
     return templates.TemplateResponse(
         request,
         "partials/video_table.html",
-        {"channel": channel, "videos": videos, "baseline_established": baseline},
+        {"channel": channel, "videos": videos, "baseline_established": baseline, "feed_state": feed},
     )
 
 
@@ -367,12 +370,13 @@ def action_delete_video(request: Request, slug: str, video_id: str) -> HTMLRespo
         delete_episode(conn, video_id, row["file_path"])
         videos = channel_videos(conn, slug)
         baseline = baseline_established(conn, slug)
+        feed = feed_state(conn, slug)
     finally:
         conn.close()
     return templates.TemplateResponse(
         request,
         "partials/video_table.html",
-        {"channel": channel, "videos": videos, "baseline_established": baseline},
+        {"channel": channel, "videos": videos, "baseline_established": baseline, "feed_state": feed},
     )
 
 
@@ -396,12 +400,13 @@ def action_retry_video(request: Request, slug: str, video_id: str) -> HTMLRespon
         _process_pending_now(conn, request.app.state.config)
         videos = channel_videos(conn, slug)
         baseline = baseline_established(conn, slug)
+        feed = feed_state(conn, slug)
     finally:
         conn.close()
     return templates.TemplateResponse(
         request,
         "partials/video_table.html",
-        {"channel": channel, "videos": videos, "baseline_established": baseline},
+        {"channel": channel, "videos": videos, "baseline_established": baseline, "feed_state": feed},
     )
 
 
@@ -417,12 +422,13 @@ def action_queue_video(request: Request, slug: str, video_id: str) -> HTMLRespon
         _process_pending_now(conn, request.app.state.config)
         videos = channel_videos(conn, slug)
         baseline = baseline_established(conn, slug)
+        feed = feed_state(conn, slug)
     finally:
         conn.close()
     return templates.TemplateResponse(
         request,
         "partials/video_table.html",
-        {"channel": channel, "videos": videos, "baseline_established": baseline},
+        {"channel": channel, "videos": videos, "baseline_established": baseline, "feed_state": feed},
     )
 
 
