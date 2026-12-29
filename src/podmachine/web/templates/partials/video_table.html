@@ -7,10 +7,10 @@
     <div>
       {% if live and live.state == 'checking' %}
       <p class="baseline-notice-title">Establishing baseline…</p>
-      <p class="baseline-notice-body">Listing this {{ kind }}'s existing videos. They'll be recorded as <em>baseline</em> and won't download; only videos added after this will.</p>
+      <p class="baseline-notice-body">Listing this {{ kind }}'s existing videos. The latest one will download so the feed isn't empty; the rest are recorded as <em>baseline</em> and won't.</p>
       {% else %}
       <p class="baseline-notice-title">Waiting to establish baseline</p>
-      <p class="baseline-notice-body">This {{ kind }}'s existing videos get listed on the next sync, without downloading them. Use <strong>Sync now</strong> on the <a href="/admin/">Channels</a> page to start right away.</p>
+      <p class="baseline-notice-body">This {{ kind }}'s existing videos get listed on the next sync, and only the latest one downloads. Use <strong>Sync now</strong> on the <a href="/admin/">Channels</a> page to start right away.</p>
       {% endif %}
     </div>
   </div>

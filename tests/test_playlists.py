@@ -85,15 +85,16 @@ def test_poll_playlist_uses_playlist_fetcher_and_never_skips_shorts(tmp_path):
     def channel_fetch(_):
         raise AssertionError("channel RSS fetcher should not be used for playlists")
 
-    catalog = [make_entry("old1")]
+    # Undated playlist entries tie on published_at: the last one counts as latest.
+    catalog = [make_entry("old1"), make_entry("old2", is_short=True)]
     result = poll_channel(conn, PLAYLIST, fetch=channel_fetch, fetch_playlist=lambda pid: catalog)
     assert result.baseline_established_now is True
 
-    catalog = [make_entry("old1"), make_entry("new1"), make_entry("new2", is_short=True)]
+    catalog = [*catalog, make_entry("new1"), make_entry("new2", is_short=True)]
     result = poll_channel(conn, PLAYLIST, fetch=channel_fetch, fetch_playlist=lambda pid: catalog)
     assert result.new_pending == 2
     statuses = dict(conn.execute("SELECT video_id, status FROM videos WHERE channel_slug = ?", (PLAYLIST.slug,)))
-    assert statuses == {"old1": "baseline", "new1": "pending", "new2": "pending"}
+    assert statuses == {"old1": "baseline", "old2": "pending", "new1": "pending", "new2": "pending"}
 
 
 def test_poll_playlist_passes_playlist_id(tmp_path):

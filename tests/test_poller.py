@@ -29,18 +29,45 @@ def video_rows(conn, channel_slug):
     }
 
 
-def test_first_poll_establishes_baseline_without_downloading(tmp_path):
+def test_first_poll_queues_only_the_latest_video(tmp_path):
     conn = make_conn(tmp_path)
-    existing_catalog = [make_entry("old1"), make_entry("old2"), make_entry("old3", is_short=True)]
+    existing_catalog = [
+        make_entry("old1", published_at="2026-08-08T12:00:00+00:00"),
+        make_entry("latest", published_at="2026-08-09T12:00:00+00:00"),
+        make_entry("short1", is_short=True, published_at="2026-08-10T12:00:00+00:00"),
+    ]
 
     result = poll_channel(conn, CHANNEL, fetch=lambda channel_id: existing_catalog)
 
     assert result.baseline_established_now is True
-    assert result.new_pending == 0
+    assert result.new_pending == 1
     assert result.new_skipped_shorts == 0
 
     rows = video_rows(conn, CHANNEL.slug)
-    assert rows == {"old1": "baseline", "old2": "baseline", "old3": "baseline"}
+    assert rows == {"old1": "baseline", "latest": "pending", "short1": "baseline"}
+
+
+def test_first_poll_with_only_shorts_queues_nothing(tmp_path):
+    conn = make_conn(tmp_path)
+
+    result = poll_channel(conn, CHANNEL, fetch=lambda channel_id: [make_entry("short1", is_short=True)])
+
+    assert result.new_pending == 0
+    assert video_rows(conn, CHANNEL.slug) == {"short1": "baseline"}
+
+
+def test_first_poll_leaves_videos_tracked_by_another_channel_alone(tmp_path):
+    conn = make_conn(tmp_path)
+    shared = make_entry("shared", published_at="2026-08-10T12:00:00+00:00")
+    poll_channel(conn, CHANNEL, fetch=lambda channel_id: [shared])
+    conn.execute("UPDATE videos SET status = 'done' WHERE video_id = 'shared'")
+
+    own = make_entry("own", published_at="2026-08-09T12:00:00+00:00")
+    result = poll_channel(conn, CHANNEL_B, fetch=lambda channel_id: [shared, own])
+
+    assert result.new_pending == 1
+    assert video_rows(conn, CHANNEL.slug) == {"shared": "done"}
+    assert video_rows(conn, CHANNEL_B.slug) == {"own": "pending"}
 
 
 def test_second_poll_detects_new_video_as_pending(tmp_path):
@@ -56,7 +83,7 @@ def test_second_poll_detects_new_video_as_pending(tmp_path):
     assert result.new_skipped_shorts == 0
 
     rows = video_rows(conn, CHANNEL.slug)
-    assert rows == {"old1": "baseline", "old2": "baseline", "new1": "pending"}
+    assert rows == {"old1": "pending", "old2": "baseline", "new1": "pending"}
 
 
 def test_new_short_is_recorded_but_not_queued_pending(tmp_path):
@@ -82,7 +109,7 @@ def test_unchanged_feed_produces_no_new_videos_on_repeated_polls(tmp_path):
 
     assert result_1.new_pending == 0
     assert result_2.new_pending == 0
-    assert video_rows(conn, CHANNEL.slug) == {"old1": "baseline", "old2": "baseline"}
+    assert video_rows(conn, CHANNEL.slug) == {"old1": "pending", "old2": "baseline"}
 
 
 def test_poll_failure_is_reported_without_raising(tmp_path):
